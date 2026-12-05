@@ -342,7 +342,7 @@ def update_version_in_url(url, old_version, new_version):
     def repl(m):
         s = m.group(0)
         # Compare sanitized version
-        if sanitize_version(s) == sanitize_version(old_version):
+        if versions_equal(sanitize_version(s), sanitize_version(old_version)):
             return new_version
         return s
     return pattern.sub(repl, url)
