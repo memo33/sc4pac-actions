@@ -204,6 +204,11 @@ jobs:
       uses: actions/upload-pages-artifact@v5
       with:
         path: ${{ runner.temp }}/gh-pages
+        name: github-pages-${{ github.run_attempt }}
+    - name: Wait for artifact publication  # workaround for race, see https://github.com/actions/deploy-pages/issues/451
+      run: sleep 6
     - name: Deploy to GitHub Pages
       id: deployment
       uses: actions/deploy-pages@v5
+      with:
+        artifact_name: github-pages-${{ github.run_attempt }}  # this should allow rerunning a failed deploy job
