@@ -45,6 +45,11 @@ on:
         required: false
         type: boolean
         default: true
+      skip-attestation-check:
+        description: Whether to skip the attestation-check job.
+        required: false
+        type: boolean
+        default: false
       skip-deploy:
         description: >-
           Whether to skip the final deploy job of the channel.
@@ -105,7 +110,7 @@ jobs:
       # TODO If any of the following steps fails in the wild, consider moving them
       # to a separate `pre-test` job to guarantee success of the `build-channel` job needed for `deploy`.
     - name: Checkout and identify changes
-      if: ${{ !inputs.skip-test || !inputs.skip-url-check }}
+      if: ${{ !inputs.skip-test || !inputs.skip-url-check || !inputs.skip-attestation-check }}
       id: identify-changes
       uses: $/actions/checkout-and-identify-changes
       with:
@@ -120,13 +125,13 @@ jobs:
         if-no-files-found: error
         retention-days: 7
     - name: Isolate the modified yaml files to prepare upload
-      if: ${{ !inputs.skip-url-check }}
+      if: ${{ !inputs.skip-url-check || !inputs.skip-attestation-check }}
       env:
         MODIFIED_YAML_LIST: ${{ steps.identify-changes.outputs.modified-files-list }}
       run: |
         tar -czf "$RUNNER_TEMP/modified-yaml-files.tar.gz" --files-from="$MODIFIED_YAML_LIST"
     - name: Upload modified yaml files as artifact (for url-check)
-      if: ${{ !inputs.skip-url-check }}
+      if: ${{ !inputs.skip-url-check || !inputs.skip-attestation-check }}
       uses: actions/upload-artifact@v7
       with:
         name: modified-yaml-files.tar.gz
@@ -162,6 +167,24 @@ jobs:
         path: ${{ runner.temp }}/tmp_gh-pages
         if-no-files-found: error
         retention-days: 7
+
+  attestation-check:
+    needs: build-channel
+    if: ${{ !inputs.skip-attestation-check }}
+    runs-on: ubuntu-latest
+    steps:
+    - name: Retrieve modified yaml files
+      uses: actions/download-artifact@v8
+      with:
+        name: modified-yaml-files.tar.gz
+        skip-decompress: true
+    - name: Extract modified yaml files
+      run: |
+        tar -xzf "modified-yaml-files.tar.gz"
+    - name: Verify asset attestations of modified yaml files
+      uses: $/actions/attestation-check
+      with:
+        path: ${{ inputs.path }}
 
   deploy:
     needs: [ build-channel, build-website ]
