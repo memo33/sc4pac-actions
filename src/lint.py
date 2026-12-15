@@ -101,9 +101,9 @@ def create_schema(config):
                 "required": ["sourceDigest", "signerWorkflow", "signerDigest", "attestationHttpUrl"],
                 "properties": {
                     "sourceDigest": {"type": "string", "validate_commit_sha": True},
-                    "signerWorkflow": {"type": "string"},
+                    "signerWorkflow": {"type": "string", "validate_signer_workflow": True},
                     "signerDigest": {"type": "string", "validate_commit_sha": True},
-                    "attestationHttpUrl": {"type": "string"},
+                    "attestationHttpUrl": {"type": "string", "validate_attestation_url": True},
                 },
             },
         },
@@ -261,6 +261,10 @@ class Stanza:
     exclude: frozenset[str]
     withChecksumInclude: frozenset[str]
     conditional_variant_ids: frozenset[str]
+
+
+ATTESTATION_URL_PATTERN = re.compile(r"^https://github\.com/([^/]+)/([^/]+)/attestations/([0-9]+)$")
+SIGNER_WORKFLOW_PATTERN = re.compile(r"^(?:github\.com/)?([^/]+)/([^/]+)/\.github/workflows/([^/]+)$")
 
 
 class DependencyChecker:
@@ -698,6 +702,16 @@ def create_validators(config, dependency_checker):
         if not (len(text) in [40, 64] and DependencyChecker.sha_pattern.fullmatch(text)):
             yield ValidationError(f"value is not a sha1 or sha256: {text}")
 
+    def validate_signer_workflow(validator, value, text, schema):
+        m = SIGNER_WORKFLOW_PATTERN.fullmatch(text)
+        if not m:
+            yield ValidationError(f"signerWorkflow is not a valid GitHub workflow path: {text!r}, expected `<OWNER>/<REPO>/.github/workflows/<WORKFLOW>`")
+
+    def validate_attestation_url(validator, value, text, schema):
+        m = ATTESTATION_URL_PATTERN.fullmatch(text)
+        if not m:
+            yield ValidationError(f"attestationHttpUrl is not a valid GitHub attestation URL: {text!r}, expected `https://github.com/<OWNER>/<REPO>/attestations/<ID>`")
+
     def unique_by(validator, field, items, schema):
         seen = set()
         dupes = []
@@ -720,6 +734,8 @@ def create_validators(config, dependency_checker):
         validate_text_field=validate_text_field,
         validate_sha256=validate_sha256,
         validate_commit_sha=validate_commit_sha,
+        validate_signer_workflow=validate_signer_workflow,
+        validate_attestation_url=validate_attestation_url,
         unique_by=unique_by,
     )
 

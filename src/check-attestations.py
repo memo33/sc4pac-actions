@@ -18,9 +18,7 @@ from colorama import Fore, Style, just_fix_windows_console
 just_fix_windows_console()
 
 
-ATTESTATION_URL_PATTERN = re.compile(
-    r"^https://github\.com/([^/]+)/([^/]+)/attestations/([0-9]+)$"
-)
+ATTESTATION_URL_PATTERN = re.compile(r"^https://github\.com/([^/]+)/([^/]+)/attestations/([0-9]+)$")
 GITHUB_RELEASE_PATTERN = re.compile(r"^https://github\.com/([^/]+)/([^/]+)/releases/")
 
 
