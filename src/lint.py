@@ -94,6 +94,17 @@ def create_schema(config):
                     "sha256": {"type": "string", "validate_sha256": True},
                 },
             },
+            "attestation": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["sourceDigest", "signerWorkflow", "signerDigest", "attestationHttpUrl"],
+                "properties": {
+                    "sourceDigest": {"type": "string", "validate_commit_sha": True},
+                    "signerWorkflow": {"type": "string", "validate_signer_workflow": True},
+                    "signerDigest": {"type": "string", "validate_commit_sha": True},
+                    "attestationHttpUrl": {"type": "string", "validate_attestation_url": True},
+                },
+            },
         },
     }
 
@@ -251,6 +262,10 @@ class Stanza:
     conditional_variant_ids: frozenset[str]
 
 
+ATTESTATION_URL_PATTERN = re.compile(r"^https://github\.com/([^/]+)/([^/]+)/attestations/([0-9]+)$")
+SIGNER_WORKFLOW_PATTERN = re.compile(r"^(?:github\.com/)?([^/]+)/([^/]+)/\.github/workflows/([^/]+)$")
+
+
 class DependencyChecker:
 
     naming_convention = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
@@ -262,7 +277,7 @@ class DependencyChecker:
     version_rel_pattern = re.compile(r"(.*?)(-\d+)?")
     pronouns_pattern = re.compile(r"(?:\b[Mm][ey]\b(?!-))|(?:\bI\b(?!-|\.| [A-Z]))")
     desc_invalid_chars_pattern = re.compile(r'\\n|\\"')
-    sha256_pattern = re.compile(r"[a-f0-9]*", re.IGNORECASE)
+    sha_pattern = re.compile(r"[a-f0-9]*", re.IGNORECASE)
     gh_url_pattern = re.compile(r"^https://github\.com/([^/]+)/(?:[^/]+)/releases/download/.*")
     unescaped_paren_open  = re.compile(r"(?<!\\)\((?!\?)")  # a `(` not preceded by `\` or followed by `?`
     unescaped_paren_close = re.compile(r"(?<!\\)\)(?!\?)")  # a `)` not preceded by `\` or followed by `?`
@@ -299,6 +314,7 @@ class DependencyChecker:
         self.packages_using_asset = {}  # asset -> set of packages
         self.dlls_without_checksum = set()
         self.assets_http_without_checksum = set()
+        self.assets_attestation_without_checksum = set()
         self.packages_with_checksum = []  # (pkg, group, assetId)
         self.unexpected_variant_specific_dependencies = []  # (pkg, dependency)
         self.duplicate_website_fields = set()
@@ -331,6 +347,8 @@ class DependencyChecker:
                 self.invalid_asset_names.add(asset)
             if urlparse(url).scheme not in ['https', 'file'] and 'checksum' not in doc:
                 self.assets_http_without_checksum.add(asset)
+            if 'attestation' in doc and 'checksum' not in doc:
+                self.assets_attestation_without_checksum.add(asset)
         if 'group' in doc and 'name' in doc:
             pkg = f"{doc['group']}:{doc['name']}"
             if pkg not in self.known_packages:
@@ -676,8 +694,22 @@ def create_validators(config, dependency_checker):
             yield ValidationError('\n'.join(msgs))
 
     def validate_sha256(validator, value, text, schema):
-        if not (len(text) == 64 and DependencyChecker.sha256_pattern.fullmatch(text)):
+        if not (len(text) == 64 and DependencyChecker.sha_pattern.fullmatch(text)):
             yield ValidationError(f"value is not a sha256: {text}")
+
+    def validate_commit_sha(validator, value, text, schema):
+        if not (len(text) in [40, 64] and DependencyChecker.sha_pattern.fullmatch(text)):
+            yield ValidationError(f"value is not a sha1 or sha256: {text}")
+
+    def validate_signer_workflow(validator, value, text, schema):
+        m = SIGNER_WORKFLOW_PATTERN.fullmatch(text)
+        if not m:
+            yield ValidationError(f"signerWorkflow is not a valid GitHub workflow path: {text!r}, expected `<OWNER>/<REPO>/.github/workflows/<WORKFLOW>`")
+
+    def validate_attestation_url(validator, value, text, schema):
+        m = ATTESTATION_URL_PATTERN.fullmatch(text)
+        if not m:
+            yield ValidationError(f"attestationHttpUrl is not a valid GitHub attestation URL: {text!r}, expected `https://github.com/<OWNER>/<REPO>/attestations/<ID>`")
 
     def unique_by(validator, field, items, schema):
         seen = set()
@@ -700,6 +732,9 @@ def create_validators(config, dependency_checker):
         validate_name=validate_name,
         validate_text_field=validate_text_field,
         validate_sha256=validate_sha256,
+        validate_commit_sha=validate_commit_sha,
+        validate_signer_workflow=validate_signer_workflow,
+        validate_attestation_url=validate_attestation_url,
         unique_by=unique_by,
     )
 
@@ -890,6 +925,7 @@ def main() -> int:
                      lambda tup: """{0} "{1}" (expected version "{3}" of asset {2})""".format(*tup))  # pkg, v1, asset, v2
         basic_report(dependency_checker.dlls_without_checksum, "The following packages appear to contain DLLs. A sha256 checksum is required for DLLs (add a `withChecksum` field).")
         basic_report(dependency_checker.assets_http_without_checksum, "The following assets use http instead of https. They should include a `checksum` field.")
+        basic_report(dependency_checker.assets_attestation_without_checksum, "The following assets have an attestation. Add a `checksum` field for these assets.")  # this is important so that we can verify the attestation when building the channel, but sc4pac users later only need to verify the sha256 of the downloaded asset
         basic_report(list(dependency_checker.dlls_without_github_messages()), "DLLs should be downloaded from the author's GitHub releases to ensure authenticity.")
         basic_report(dependency_checker.duplicate_website_fields, """The following packages define both "website" and "websites" fields (use only one of them):""")
         basic_report(dependency_checker.invalid_variant_info_ids, "",

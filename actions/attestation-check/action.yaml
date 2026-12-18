@@ -1,0 +1,27 @@
+name: attestation-check
+description: >-
+  Checks whether asset attestations in passed yaml files are valid.
+
+inputs:
+  path:
+    description: Source folder containing only relevant yaml files to analyze
+    required: true
+outputs: {}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v7
+      with:
+        python-version: '3.x'
+    - name: Install dependencies
+      shell: bash
+      run: python -m pip install --upgrade PyYAML colorama
+    - name: Verify asset attestations
+      shell: bash
+      env:
+        YAML_PATH: ${{ inputs.path }}
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        python "$GITHUB_ACTION_PATH/../../src/check-attestations.py" --github-summary "$GITHUB_STEP_SUMMARY" -- "$YAML_PATH"
