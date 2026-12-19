@@ -871,10 +871,10 @@ def main() -> int:
                                 err = jsonschema.exceptions.best_match(package_validator.iter_errors(doc))
                             elif "url" in doc:
                                 err = jsonschema.exceptions.best_match(asset_validator.iter_errors(doc))
-                            elif "packages" in doc:
+                            elif "packages" in doc or ("assets" in doc and "group" not in doc):
                                 err = jsonschema.exceptions.best_match(package_arr_validator.iter_errors(doc))
                             else:
-                                err = ValidationError("""document does not look like a package or asset (found neither "group" nor "url" nor "packages")""")
+                                err = ValidationError("""document does not look like a package or asset (found neither "group" nor "url" nor "packages/assets")""")
                             if err is not None:
                                 msgs.append(err.message)
                             elif "packages" in doc:

@@ -68,6 +68,7 @@ on:
 jobs:
   lint:
     runs-on: ubuntu-latest
+    permissions: {}
     steps:
     - uses: actions/checkout@v7
       with:
@@ -86,6 +87,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       channel-artifact-name: ${{ inputs.channel-artifact-name }}
+    permissions: {}
     steps:
     - uses: actions/checkout@v7
       with:
@@ -150,6 +152,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       website-artifact-name: website-artifact.zip
+    permissions: {}
     steps:
     - uses: actions/checkout@v7
       with:
@@ -172,6 +175,7 @@ jobs:
     needs: build-channel
     if: ${{ !inputs.skip-attestation-check }}
     runs-on: ubuntu-latest
+    permissions: {}
     steps:
     - name: Retrieve modified yaml files
       uses: actions/download-artifact@v8

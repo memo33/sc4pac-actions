@@ -47,9 +47,8 @@ def iter_assets(doc):
         return
     if "url" in doc:
         yield doc
-    else:
-        for package in doc.get("packages", []):
-            yield from package.get("assets", [])
+    elif "packages" in doc or ("assets" in doc and "group" not in doc):
+        yield from doc.get("assets", [])
 
 
 def run_command(command, *, capture=True):
@@ -228,8 +227,8 @@ def write_github_summary(path, results):
             "| Status | Asset | YAML | Details |",
             "|:--|:--|:--|:--|",
         ])
-        channel_repo = os.environ["GITHUB_REPOSITORY"] or "UNKNOWN-REPO/UNKNOWN-OWNER"
-        channel_sha = os.environ["GITHUB_SHA"] or "main"
+        channel_repo = os.environ.get("GITHUB_REPOSITORY") or "UNKNOWN-REPO/UNKNOWN-OWNER"
+        channel_sha = os.environ.get("GITHUB_SHA") or "main"
         for result in results:
             yaml_path = result["yaml"]
             lines.append(
@@ -237,7 +236,7 @@ def write_github_summary(path, results):
                     status="✅ Pass" if result["status"] == "PASS" else "❌ Fail",
                     asset=escape_md(result["asset"]),
                     yaml=escape_md(f"[{yaml_path}](https://github.com/{channel_repo}/blob/{channel_sha}/{yaml_path})"),
-                    detail=escape_md(d) if not isinstance(d := result["detail"], dict) else f"[attestation]({d['attestationHttpUrl']}) for <{d['url']}>",
+                    detail=escape_md(d if not isinstance(d := result["detail"], dict) else f"[attestation]({d['attestationHttpUrl']}) for <{d['url']}>"),
                 )
             )
         num_passes = sum(r["status"] == "PASS" for r in results)
