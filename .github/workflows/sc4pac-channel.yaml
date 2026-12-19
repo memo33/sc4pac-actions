@@ -59,6 +59,18 @@ on:
       website-artifact-name:
         description: Name of the artifact containing the built website HTML files. Only present if `skip-build-website` is false.
         value: ${{ jobs.build-website.outputs.website-artifact-name }}
+      lint-result:
+        description: Result of the lint job.
+        value: ${{ jobs.lint.result }}
+      build-channel-result:
+        description: Result of the build-channel job.
+        value: ${{ jobs.build-channel.result }}
+      build-website-result:
+        description: Result of the build-website job.
+        value: ${{ jobs.build-website.result }}
+      deploy-result:
+        description: Result of the deploy job.
+        value: ${{ jobs.deploy.result }}
 
 jobs:
   lint:
