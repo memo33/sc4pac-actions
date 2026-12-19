@@ -2,6 +2,8 @@
 """Verify checksummed assets and GitHub attestations declared in sc4pac YAML files.
 
 This uses the gh cli, so `GH_TOKEN: ${{ github.token }}` is needed on Github runners.
+
+Requires PyYAML and cryptography, see actions/attestation-check/requirements.in.
 """
 
 import argparse
@@ -17,9 +19,13 @@ import yaml
 import base64
 from cryptography import x509
 from cryptography.hazmat import asn1
-from colorama import Fore, Style, just_fix_windows_console
-just_fix_windows_console()
 
+FORE_CYAN = "\033[0;36m"
+FORE_GREEN = "\033[0;32m"
+FORE_RED = "\033[0;31m"
+STYLE_DIM = "\033[2m"
+STYLE_BRIGHT = "\033[1m"
+STYLE_RESET_ALL = "\033[0m"
 
 ATTESTATION_URL_PATTERN = re.compile(r"^https://github\.com/([^/]+)/([^/]+)/attestations/([0-9]+)$")
 GITHUB_RELEASE_PATTERN = re.compile(r"^https://github\.com/([^/]+)/([^/]+)/releases/")
@@ -199,7 +205,7 @@ def verify_attestation(asset, yaml_path, download_dir, yes=None):
         artifact_path = download_dir / f"{counter}-{filename}"
         counter += 1
 
-    print("Downloading " + Fore.CYAN + url + Style.RESET_ALL)
+    print("Downloading " + FORE_CYAN + url + STYLE_RESET_ALL)
     download_result, download_error = run_command([
         "curl", "-L", "--fail", "--silent", "--show-error",
         "--retry", "1",
@@ -313,7 +319,7 @@ def main():
                     continue
                 result = verify_attestation(asset, yaml_path, download_dir)
                 results.append(result)
-                prefix = (Fore.GREEN + "PASS" if result["status"] == "PASS" else Fore.RED + "FAIL") + Style.RESET_ALL
+                prefix = (FORE_GREEN + "PASS" if result["status"] == "PASS" else FORE_RED + "FAIL") + STYLE_RESET_ALL
                 print(f"[{prefix}] {result['asset']} {result['yaml']}:")
                 indent = 7
                 detail = result['detail']
@@ -321,7 +327,7 @@ def main():
                     width = max((len(k) for k in detail.keys()), default=0)+1
                     for k, v in detail.items():
                         label = f"{k}:"
-                        print(" " * indent + f"{Style.DIM}{label:<{width}}{Style.RESET_ALL} {v}")
+                        print(" " * indent + f"{STYLE_DIM}{label:<{width}}{STYLE_RESET_ALL} {v}")
                 else:
                     print(" " * indent + f"{detail}")
 
@@ -333,7 +339,7 @@ def main():
     if not results:
         print("No attestations found.")
     else:
-        print(f"{Style.BRIGHT}Attestation summary:{Style.RESET_ALL} {num_passes} passed, {num_failures} failed.")
+        print(f"{STYLE_BRIGHT}Attestation summary:{STYLE_RESET_ALL} {num_passes} passed, {num_failures} failed.")
 
     return 1 if num_failures else 0
 

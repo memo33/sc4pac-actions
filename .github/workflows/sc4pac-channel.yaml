@@ -117,7 +117,7 @@ jobs:
         channel-label: ${{ inputs.channel-label }}
         metadata-source-url: ${{ format('https://github.com/{0}/blob/{1}/{2}/', github.repository, github.event.repository.default_branch, inputs.path) }}
     - name: Upload channel artifact
-      uses: actions/upload-artifact@v7
+      uses: &upload-artifact actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
       with:
         name: ${{ inputs.channel-artifact-name }}
         path: ${{ runner.temp }}/tmp_channel
@@ -135,7 +135,7 @@ jobs:
         destination: tmp_repo_diff
     - name: Upload list of modified packages as artifact (for test)
       if: ${{ !inputs.skip-test }}
-      uses: actions/upload-artifact@v7
+      uses: *upload-artifact
       with:
         name: modified-packages-artifact
         path: ${{ steps.identify-changes.outputs.modified-packages-list }}
@@ -149,7 +149,7 @@ jobs:
         tar -czf "$RUNNER_TEMP/modified-yaml-files.tar.gz" --files-from="$MODIFIED_YAML_LIST"
     - name: Upload modified yaml files as artifact (for url-check)
       if: ${{ !inputs.skip-url-check || !inputs.skip-attestation-check }}
-      uses: actions/upload-artifact@v7
+      uses: *upload-artifact
       with:
         name: modified-yaml-files.tar.gz
         path: ${{ runner.temp }}/modified-yaml-files.tar.gz
@@ -179,7 +179,7 @@ jobs:
         sc4pac-tools-submodule: ${{ inputs.sc4pac-tools-submodule }}
         pages-output-path: ${{ runner.temp }}/tmp_gh-pages
     - name: Upload website artifact
-      uses: actions/upload-artifact@v7
+      uses: *upload-artifact
       with:
         name: website-artifact.zip
         path: ${{ runner.temp }}/tmp_gh-pages
@@ -193,7 +193,7 @@ jobs:
     permissions: {}
     steps:
     - name: Retrieve modified yaml files
-      uses: actions/download-artifact@v8
+      uses: &download-artifact actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
       with:
         name: modified-yaml-files.tar.gz
         skip-decompress: true
@@ -230,12 +230,12 @@ jobs:
     steps:
     - name: Download website artifact
       if: ${{ needs.build-website.result != 'skipped' }}
-      uses: actions/download-artifact@v8
+      uses: *download-artifact
       with:
         name: website-artifact.zip
         path: ${{ runner.temp }}/gh-pages
     - name: Download channel artifact
-      uses: actions/download-artifact@v8
+      uses: *download-artifact
       with:
         name: ${{ inputs.channel-artifact-name }}
         path: ${{ runner.temp }}/gh-pages/channel
