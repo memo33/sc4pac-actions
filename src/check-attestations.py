@@ -14,6 +14,9 @@ import tempfile
 from pathlib import Path
 import re
 import yaml
+import base64
+from cryptography import x509
+from cryptography.hazmat import asn1
 from colorama import Fore, Style, just_fix_windows_console
 just_fix_windows_console()
 
@@ -21,6 +24,10 @@ just_fix_windows_console()
 ATTESTATION_URL_PATTERN = re.compile(r"^https://github\.com/([^/]+)/([^/]+)/attestations/([0-9]+)$")
 GITHUB_RELEASE_PATTERN = re.compile(r"^https://github\.com/([^/]+)/([^/]+)/releases/")
 
+# Fulcio object identifiers, see https://github.com/sigstore/fulcio/blob/main/docs/oid-info.md
+OID_SIGNER_URI = x509.oid.ObjectIdentifier("1.3.6.1.4.1.57264.1.9")
+OID_SIGNER_DIGEST = x509.oid.ObjectIdentifier("1.3.6.1.4.1.57264.1.10")
+OID_SOURCE_DIGEST = x509.oid.ObjectIdentifier("1.3.6.1.4.1.57264.1.13")
 
 def iter_yaml_paths(dirs_or_files):
     for d in dirs_or_files:
@@ -47,9 +54,8 @@ def iter_assets(doc):
         return
     if "url" in doc:
         yield doc
-    else:
-        for package in doc.get("packages", []):
-            yield from package.get("assets", [])
+    elif "packages" in doc or ("assets" in doc and "group" not in doc):
+        yield from doc.get("assets", [])
 
 
 def run_command(command, *, capture=True):
@@ -82,6 +88,15 @@ def parse_attestation_http_url(url):
     if not match:
         return None
     return f"{match.group(1)}/{match.group(2)}", match.group(3)
+
+
+def normalize_workflow(url):
+    if url.startswith("https://"):
+        return url
+    elif url.startswith("github.com/"):
+        return f"https://{url}"
+    else:
+        return f"https://github.com/{url}"
 
 
 def verify_attestation(asset, yaml_path, download_dir, yes=None):
@@ -139,6 +154,43 @@ def verify_attestation(asset, yaml_path, download_dir, yes=None):
     _, attestation_id = parsed_http
     expected_sha256 = expected_sha256.lower()
 
+    # ========== check attestationHttpUrl ==========
+    # This is only a plausibility check to ensure the http url points to the right attestation. The actual cryptographic verification is done by `gh attestation verify`.
+    gh_api, gh_api_error = run_command([
+        "gh", "api", f"/repos/{repo}/attestations/sha256:{expected_sha256}",
+    ])  # pagination not handled, so currently there must not be more than 30 attestations for the sha256
+    if gh_api_error is not None:
+        return mk_fail(f"failed to lookup attestation for repo {repo!r} and sha256 {expected_sha256}: {gh_api_error}")
+
+    try:
+        api_result = json.loads(gh_api.stdout)
+    except json.JSONDecodeError as exc:
+        return mk_fail(f"invalid JSON returned by gh api: {exc}")
+
+    attestations = api_result.get("attestations", [])
+    bundle = None
+    for item in attestations:
+        bundle_url = item.get("bundle_url", "")
+        if f"/{attestation_id}.json.sn" in bundle_url.split("?", 1)[0]:
+            bundle = item.get("bundle")
+            break
+    if not bundle:
+        return mk_fail(f"attestationHttpUrl ID {attestation_id} was not found in attestations for repository {repo!r} and sha256 {expected_sha256}")
+
+    der = base64.b64decode(bundle["verificationMaterial"]["certificate"]["rawBytes"])
+    cert = x509.load_der_x509_certificate(der)
+    cert_source_digest = asn1.decode_der(str, cert.extensions.get_extension_for_oid(OID_SOURCE_DIGEST).value.value)
+    if (not cert_source_digest) or (cert_source_digest != attestation["sourceDigest"]):
+        return mk_fail(f"`sourceDigest` {attestation['sourceDigest']} does not match `attestationHttpUrl` source digest {cert_source_digest}")
+    cert_signer_digest = asn1.decode_der(str, cert.extensions.get_extension_for_oid(OID_SIGNER_DIGEST).value.value)
+    if (not cert_signer_digest) or (cert_signer_digest != attestation["signerDigest"]):
+        return mk_fail(f"`signerDigest` {attestation['signerDigest']} does not match `attestationHttpUrl` signer digest {cert_signer_digest}")
+    cert_signer_uri = \
+        asn1.decode_der(str, cert.extensions.get_extension_for_oid(OID_SIGNER_URI).value.value) \
+            .split("@", 1)[0]
+    if (not cert_signer_uri) or (normalize_workflow(cert_signer_uri) != normalize_workflow(attestation["signerWorkflow"])):
+        return mk_fail(f"`signerWorkflow` {attestation['signerWorkflow']!r} does not match `attestationHttpUrl` signer URI {cert_signer_uri!r}")
+
     # ========== download asset and verify sha256 ==========
     filename = url.split("?", 1)[0].rsplit("/", 1)[-1] or f"{asset_id}.download"
     artifact_path = download_dir / filename
@@ -174,29 +226,6 @@ def verify_attestation(asset, yaml_path, download_dir, yes=None):
     if gh_verify_error is not None:
         return mk_fail(f"gh attestation verify failed: {gh_verify_error}")
 
-    # ========== check attestationHttpUrl ==========
-    gh_api, gh_api_error = run_command([
-        "gh", "api", f"/repos/{repo}/attestations/sha256:{expected_sha256}",
-    ])
-    if gh_api_error is not None:
-        return mk_fail(f"failed to lookup attestation for repo {repo!r} and sha256 {expected_sha256}: {gh_api_error}")
-
-    try:
-        api_result = json.loads(gh_api.stdout)
-    except json.JSONDecodeError as exc:
-        return mk_fail(f"invalid JSON returned by gh api: {exc}")
-
-    attestations = api_result.get("attestations", [])
-    matching_id = False
-    for item in attestations:
-        bundle_url = item.get("bundle_url", "")
-        if f"/{attestation_id}.json.sn" in bundle_url.split("?", 1)[0]:
-            matching_id = True
-            break
-
-    if not matching_id:
-        return mk_fail(f"attestationHttpUrl ID {attestation_id} was not found in attestations for repository {repo!r}")
-
     return {
         "asset": asset_id,
         "yaml": str(yaml_path),
@@ -228,8 +257,8 @@ def write_github_summary(path, results):
             "| Status | Asset | YAML | Details |",
             "|:--|:--|:--|:--|",
         ])
-        channel_repo = os.environ["GITHUB_REPOSITORY"] or "UNKNOWN-REPO/UNKNOWN-OWNER"
-        channel_sha = os.environ["GITHUB_SHA"] or "main"
+        channel_repo = os.environ.get("GITHUB_REPOSITORY") or "UNKNOWN-REPO/UNKNOWN-OWNER"
+        channel_sha = os.environ.get("GITHUB_SHA") or "main"
         for result in results:
             yaml_path = result["yaml"]
             lines.append(
@@ -237,7 +266,7 @@ def write_github_summary(path, results):
                     status="✅ Pass" if result["status"] == "PASS" else "❌ Fail",
                     asset=escape_md(result["asset"]),
                     yaml=escape_md(f"[{yaml_path}](https://github.com/{channel_repo}/blob/{channel_sha}/{yaml_path})"),
-                    detail=escape_md(d) if not isinstance(d := result["detail"], dict) else f"[attestation]({d['attestationHttpUrl']}) for <{d['url']}>",
+                    detail=escape_md(d if not isinstance(d := result["detail"], dict) else f"[attestation]({d['attestationHttpUrl']}) for <{d['url']}>"),
                 )
             )
         num_passes = sum(r["status"] == "PASS" for r in results)
