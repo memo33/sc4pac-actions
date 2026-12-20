@@ -1,0 +1,5 @@
+# Usage:
+#   pip-compile --generate-hashes requirements.in -o requirements.txt
+#   pip install --require-hashes -r requirements.txt
+cryptography==51.0.1
+PyYAML==6.0.5

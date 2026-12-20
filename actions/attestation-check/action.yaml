@@ -1,0 +1,34 @@
+name: attestation-check
+description: >-
+  Checks whether asset attestations in passed yaml files are valid.
+
+inputs:
+  path:
+    description: Source folder containing only relevant yaml files to analyze
+    required: true
+outputs: {}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+      with:
+        python-version: '3.14'  # uses fixed 3.14.x from runner image
+
+    - name: Setup Python environment
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      run: |
+        python --version && which python
+        python -m venv .venv
+        .venv/bin/pip install --require-hashes -r requirements.txt
+
+    - name: Verify asset attestations
+      shell: bash
+      env:
+        YAML_PATH: ${{ inputs.path }}
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        "$GITHUB_ACTION_PATH/.venv/bin/python" \
+          "$GITHUB_ACTION_PATH/../../src/check-attestations.py" \
+          --github-summary "$GITHUB_STEP_SUMMARY" -- "$YAML_PATH"
