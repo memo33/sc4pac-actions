@@ -106,7 +106,10 @@ def _fetch_with_cache(req, load_reports_file=None, save_reports_file=None):
 
 
 class Sc4eApi(ExchangeApi):
-    url_id_pattern = re.compile(r".*sc4evermore.com/.*[?&]id=(\d+).*")
+    # Examples:
+    # https://www.sc4evermore.com/index.php/downloads?task=download.send&id=302:bsc-vdk-train-mods-vol-04-glr-tram-mod-vol04
+    # https://www.sc4evermore.com/index.php/downloads/send/41-automata-mods/302-bsc-vdk-train-mods-vol-04-glr-tram-mod-vol04
+    url_id_pattern = re.compile(r".*sc4evermore.com/index.php/downloads(?:/send/[^/]+/|.*[?&]id=)(\d+).*")
     report_file = "sc4e-report.json"
 
     def fetch_upstream_state(self, file_ids=None, load_reports_dir=None, save_reports_dir=None):
@@ -121,6 +124,8 @@ class Sc4eApi(ExchangeApi):
 
     def extract_id(self, url):
         m = self.url_id_pattern.fullmatch(url)
+        if not m and "sc4evermore.com" in url:
+            print(f"Warning: Unsupported SC4E URL format: {url}")
         return (m.group(1), None) if m else (None, None)
 
     def upstream_last_modified(self, upstream_entry):
